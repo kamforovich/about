@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>P2P Пінг-Понг (Посилання-запрошення)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body {
+    background: #0f172a;
+    color: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 16px;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .panel {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 16px;
+    padding: 20px;
+    width: 100%;
+    max-width: 440px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+  }
+  h1 { font-size: 1.3rem; margin-bottom: 6px; text-align: center; color: #38bdf8; }
+  p.sub { font-size: 0.85rem; color: #94a3b8; text-align: center; margin-bottom: 18px; }
+  .btn-group { display: flex; gap: 10px; margin-bottom: 14px; }
+  button {
+    flex: 1;
+    background: #2563eb;
+    color: white;
+    border: none;
+    padding: 12px 14px;
+    border-radius: 10px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+  button:hover:not(:disabled) { background: #1d4ed8; }
+  button:active:not(:disabled) { transform: scale(0.98); }
+  button:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+  button.secondary { background: #334155; }
+  button.secondary:hover:not(:disabled) { background: #475569; }
+  button.success { background: #059669; }
+  button.success:hover:not(:disabled) { background: #047857; }
+  .step { display: none; flex-direction: column; gap: 10px; margin-top: 10px; }
+  .step.active { display: flex; }
+  label { font-size: 0.85rem; color: #cbd5e1; font-weight: 500; }
+  textarea {
+    width: 100%;
+    height: 76px;
+    background: #0f172a;
+    color: #38bdf8;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px;
+    font-family: monospace;
+    font-size: 0.78rem;
+    resize: none;
+  }
+  .status {
+    text-align: center;
+    font-size: 0.85rem;
+    padding: 8px;
+    border-radius: 8px;
+    background: #0f172a;
+    color: #fbbf24;
+    margin-top: 12px;
+  }
+  #gameContainer {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: 420px;
+  }
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    padding: 8px 12px;
+    background: #1e293b;
+    border-radius: 12px;
+    margin-bottom: 10px;
+    font-size: 0.9rem;
+  }
+  .score { font-size: 1.3rem; font-weight: 800; color: #38bdf8; }
+  canvas {
+    background: #020617;
+    border: 2px solid #38bdf8;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 360px;
+    height: auto;
+    aspect-ratio: 3 / 4;
+    box-shadow: 0 0 20px rgba(56, 189, 248, 0.2);
+    touch-action: none;
+  }
+  .hint { font-size: 0.8rem; color: #94a3b8; margin-top: 8px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="lobby" class="panel">
+  <h1>🏓 P2P Пінг-Понг</h1>
+  <p class="sub">Пряме з'єднання через посилання без сервера</p>
+
+  <div id="roleSelect" class="btn-group">
+    <button id="btnCreate">Створити гру</button>
+    <button id="btnJoinManual" class="secondary">Є код вручну</button>
+  </div>
+
+  <!-- Крок для Хоста -->
+  <div id="hostStep" class="step">
+    <label>Крок 1: Надішли другу це посилання-запрошення:</label>
+    <textarea id="offerOut" readonly placeholder="Формуємо посилання..."></textarea>
+    <div class="btn-group">
+      <button id="btnCopyOffer" class="success" disabled>Збір мережі...</button>
+      <button id="btnShareOffer" class="secondary" style="display:none;">Поділитися</button>
+    </div>
+
+    <label style="margin-top:6px;">Крок 2: Встав код-відповідь, який прийде від друга:</label>
+    <textarea id="answerIn" placeholder="Встав код-відповідь сюди..."></textarea>
+    <div class="btn-group">
+      <button id="btnPasteAnswer" class="secondary">Вставити з буфера</button>
+      <button id="btnConnectHost">Старт гри</button>
+    </div>
+  </div>
+
+  <!-- Крок для Клієнта (автоматичний або ручний) -->
+  <div id="guestStep" class="step">
+    <div id="manualOfferBox" style="display:flex; flex-direction:column; gap:8px;">
+      <label>Встав посилання або код запрошення:</label>
+      <textarea id="offerIn" placeholder="Встав посилання або код..."></textarea>
+      <div class="btn-group">
+        <button id="btnPasteOffer" class="secondary">Вставити</button>
+        <button id="btnMakeAnswer">Прийняти запрошення</button>
+      </div>
+    </div>
+
+    <div id="guestAnswerBox" style="display:none; flex-direction:column; gap:8px;">
+      <label>Запрошення прийнято! Скопіюй цей код і кинь другу назад:</label>
+      <textarea id="answerOut" readonly></textarea>
+      <div class="btn-group">
+        <button id="btnCopyAnswer" class="success" disabled>Збір мережі...</button>
+        <button id="btnShareAnswer" class="secondary" style="display:none;">Поділитися</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="statusText" class="status">Натисни «Створити гру», щоб отримати посилання</div>
+</div>
+
+<div id="gameContainer">
+  <div id="hud">
+    <div>Суперник: <span id="scoreTop" class="score">0</span></div>
+    <div id="pingBadge" style="font-size:0.8rem; color:#4ade80;">● P2P</div>
+    <div>Ти: <span id="scoreBottom" class="score">0</span></div>
+  </div>
+  <canvas id="gameCanvas" width="360" height="480"></canvas>
+  <div class="hint">Керування: палець по екрану, мишка або стрілки ◀ ▶ / A D</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// URL-безпечний Base64, щоб символи '+' або '/' не ламали посилання в месенджерах
+function toUrlBase64(b64) {
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromUrlBase64(ub64) {
+  let b64 = ub64.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  return b64;
+}
+
+async function packSDP(desc) {
+  const json = JSON.stringify(desc);
+  if ('CompressionStream' in window) {
+    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+    const buf = await new Response(stream).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return 'G_' + toUrlBase64(btoa(bin));
+  }
+  return 'R_' + toUrlBase64(btoa(unescape(encodeURIComponent(json))));
+}
+
+async function unpackSDP(rawInput) {
+  let str = rawInput.trim();
+  // Якщо друг вставив повне посилання замість чистого коду — витягуємо хеш
+  if (str.includes('#join=')) {
+    str = str.split('#join=')[1].split('&')[0];
+  } else if (str.startsWith('#')) {
+    str = str.slice(1);
+  }
+
+  if (str.startsWith('G_') || str.startsWith('G:')) {
+    const bin = atob(fromUrlBase64(str.slice(2)));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const text = await new Response(stream).text();
+    return JSON.parse(text);
+  } else if (str.startsWith('R_') || str.startsWith('R:')) {
+    return JSON.parse(decodeURIComponent(escape(atob(fromUrlBase64(str.slice(2))))));
+  }
+  return JSON.parse(str);
+}
+
+let pc, dc, isHost = false;
+const rtcConfig = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
+};
+
+function setStatus(msg, color = '#fbbf24') {
+  const el = $('statusText');
+  el.textContent = msg;
+  el.style.color = color;
+}
+
+function setupPeerConnection() {
+  pc = new RTCPeerConnection(rtcConfig);
+  pc.oniceconnectionstatechange = () => {
+    setStatus('Стан мережі: ' + pc.iceConnectionState);
+    if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
+      $('pingBadge').textContent = '● Розрив';
+      $('pingBadge').style.color = '#f87171';
+    }
+  };
+}
+
+function setupDataChannel(channel) {
+  dc = channel;
+  dc.onopen = () => {
+    // Очищаємо хеш в адресному рядку після підключення
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    $('lobby').style.display = 'none';
+    $('gameContainer').style.display = 'flex';
+    startGame();
+  };
+  dc.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (isHost) {
+      if (data.type === 'paddle') guestPaddleX = data.x;
+    } else {
+      if (data.type === 'state') {
+        hostPaddleX = W - data.hx - PADDLE_W;
+        ball.x = W - data.bx;
+        ball.y = H - data.by;
+        scoreHost = data.sh;
+        scoreGuest = data.sg;
+        updateScoreUI();
+      }
+    }
+  };
+}
+
+// --- ЛОГІКА ХОСТА ---
+$('btnCreate').onclick = async () => {
+  isHost = true;
+  $('roleSelect').style.display = 'none';
+  $('hostStep').classList.add('active');
+  setStatus('Генеруємо посилання-запрошення...');
+
+  setupPeerConnection();
+  const channel = pc.createDataChannel('pong', { ordered: false, maxRetransmits: 0 });
+  setupDataChannel(channel);
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+
+  await waitIceComplete(pc);
+  const packed = await packSDP(pc.localDescription);
+  const baseUrl = window.location.href.split('#')[0];
+  const inviteUrl = `${baseUrl}#join=${packed}`;
+
+  $('offerOut').value = inviteUrl;
+  $('btnCopyOffer').disabled = false;
+  $('btnCopyOffer').textContent = 'Скопіювати посилання';
+
+  if (navigator.share) {
+    $('btnShareOffer').style.display = 'block';
+    $('btnShareOffer').onclick = () => navigator.share({ title: 'P2P Пінг-Понг', text: 'Зайди в гру за посиланням:', url: inviteUrl });
+  }
+
+  setStatus('Посилання готове! Кинь його другу в месенджер.', '#4ade80');
+};
+
+$('btnCopyOffer').onclick = async () => {
+  await navigator.clipboard.writeText($('offerOut').value);
+  $('btnCopyOffer').textContent = 'Скопійовано!';
+  setTimeout(() => $('btnCopyOffer').textContent = 'Скопіювати посилання', 2000);
+};
+
+$('btnPasteAnswer').onclick = async () => {
+  $('answerIn').value = await navigator.clipboard.readText();
+};
+
+$('btnConnectHost').onclick = async () => {
+  try {
+    setStatus('Підключення...');
+    const ans = await unpackSDP($('answerIn').value);
+    await pc.setRemoteDescription(ans);
+  } catch (err) {
+    setStatus('Помилка в коді відповіді: ' + err.message, '#f87171');
+  }
+};
+
+// --- ЛОГІКА ГОСТЯ ---
+async function processOfferAsGuest(offerStr, isAutoFromUrl = false) {
+  try {
+    isHost = false;
+    $('roleSelect').style.display = 'none';
+    $('guestStep').classList.add('active');
+    if (isAutoFromUrl) {
+      $('manualOfferBox').style.display = 'none';
+    }
+    setStatus('Автоматично створюємо відповідь...');
+
+    setupPeerConnection();
+    pc.ondatachannel = (e) => setupDataChannel(e.channel);
+
+    const offer = await unpackSDP(offerStr);
+    await pc.setRemoteDescription(offer);
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    $('guestAnswerBox').style.display = 'flex';
+    $('btnMakeAnswer').disabled = true;
+
+    await waitIceComplete(pc);
+    const packed = await packSDP(pc.localDescription);
+    $('answerOut').value = packed;
+    $('btnCopyAnswer').disabled = false;
+    $('btnCopyAnswer').textContent = 'Скопіювати код відповіді';
+
+    if (navigator.share) {
+      $('btnShareAnswer').style.display = 'block';
+      $('btnShareAnswer').onclick = () => navigator.share({ title: 'Код відповіді', text: packed });
+    }
+
+    setStatus('Готово! Скопіюй цей код і надішли другу в чат.', '#4ade80');
+  } catch (err) {
+    $('manualOfferBox').style.display = 'flex';
+    setStatus('Не вдалося розпізнати запрошення: ' + err.message, '#f87171');
+  }
+}
+
+$('btnJoinManual').onclick = () => {
+  isHost = false;
+  $('roleSelect').style.display = 'none';
+  $('guestStep').classList.add('active');
+  setStatus('Встав посилання або код від друга');
+};
+
+$('btnPasteOffer').onclick = async () => {
+  $('offerIn').value = await navigator.clipboard.readText();
+};
+
+$('btnMakeAnswer').onclick = () => processOfferAsGuest($('offerIn').value, false);
+
+// Автоматична перевірка хешу #join=... при завантаженні сторінки
+window.addEventListener('DOMContentLoaded', () => {
+  const hash = window.location.hash;
+  if (hash && hash.startsWith('#join=')) {
+    const code = hash.slice(6);
+    if (code.length > 10) {
+      processOfferAsGuest(code, true);
+    }
+  }
+});
+
+function waitIceComplete(peer) {
+  return new Promise(resolve => {
+    if (peer.iceGatheringState === 'complete') return resolve();
+    const check = () => {
+      if (peer.iceGatheringState === 'complete') {
+        peer.removeEventListener('icegatheringstatechange', check);
+        resolve();
+      }
+    };
+    peer.addEventListener('icegatheringstatechange', check);
+    setTimeout(resolve, 3500);
+  });
+}
+
+// --- ІГРОВИЙ РУШІЙ (ПІНГ-ПОНГ) ---
+const canvas = $('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 360, H = 480;
+const PADDLE_W = 84, PADDLE_H = 14, BALL_R = 8;
+
+let myPaddleX = (W - PADDLE_W) / 2;
+let hostPaddleX = (W - PADDLE_W) / 2;
+let guestPaddleX = (W - PADDLE_W) / 2;
+
+let ball = { x: W / 2, y: H / 2, vx: 3.2, vy: 4.2 };
+let scoreHost = 0, scoreGuest = 0;
+let keys = {};
+
+function updateScoreUI() {
+  if (isHost) {
+    $('scoreBottom').textContent = scoreHost;
+    $('scoreTop').textContent = scoreGuest;
+  } else {
+    $('scoreBottom').textContent = scoreGuest;
+    $('scoreTop').textContent = scoreHost;
+  }
+}
+
+function resetBall(dir = 1) {
+  ball.x = W / 2;
+  ball.y = H / 2;
+  ball.vx = (Math.random() > 0.5 ? 1 : -1) * (2.5 + Math.random() * 1.5);
+  ball.vy = dir * 4.2;
+}
+
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e => keys[e.key] = false);
+
+function handlePointer(clientX) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const x = (clientX - rect.left) * scaleX - PADDLE_W / 2;
+  myPaddleX = Math.max(0, Math.min(W - PADDLE_W, x));
+}
+
+canvas.addEventListener('mousemove', e => {
+  if (e.buttons === 1 || e.pointerType === 'mouse') handlePointer(e.clientX);
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length > 0) handlePointer(e.touches[0].clientX);
+}, { passive: false });
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length > 0) handlePointer(e.touches[0].clientX);
+}, { passive: false });
+
+function startGame() {
+  resetBall(1);
+  requestAnimationFrame(loop);
+}
+
+function loop() {
+  if (keys['ArrowLeft'] || keys['a'] || keys['A'] || keys['ф'] || keys['Ф']) myPaddleX -= 6;
+  if (keys['ArrowRight'] || keys['d'] || keys['D'] || keys['в'] || keys['В']) myPaddleX += 6;
+  myPaddleX = Math.max(0, Math.min(W - PADDLE_W, myPaddleX));
+
+  if (isHost) {
+    hostPaddleX = myPaddleX;
+
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+
+    if (ball.x - BALL_R < 0) { ball.x = BALL_R; ball.vx *= -1; }
+    if (ball.x + BALL_R > W) { ball.x = W - BALL_R; ball.vx *= -1; }
+
+    const hostY = H - 28;
+    if (ball.vy > 0 && ball.y + BALL_R >= hostY && ball.y - BALL_R <= hostY + PADDLE_H) {
+      if (ball.x >= hostPaddleX - 6 && ball.x <= hostPaddleX + PADDLE_W + 6) {
+        ball.y = hostY - BALL_R;
+        const hitPos = (ball.x - (hostPaddleX + PADDLE_W / 2)) / (PADDLE_W / 2);
+        ball.vx = hitPos * 5.2;
+        ball.vy = -Math.min(Math.abs(ball.vy) * 1.04, 9.5);
+      }
+    }
+
+    const guestCoordX = W - guestPaddleX - PADDLE_W;
+    const guestY = 14;
+    if (ball.vy < 0 && ball.y - BALL_R <= guestY + PADDLE_H && ball.y + BALL_R >= guestY) {
+      if (ball.x >= guestCoordX - 6 && ball.x <= guestCoordX + PADDLE_W + 6) {
+        ball.y = guestY + PADDLE_H + BALL_R;
+        const hitPos = (ball.x - (guestCoordX + PADDLE_W / 2)) / (PADDLE_W / 2);
+        ball.vx = hitPos * 5.2;
+        ball.vy = Math.min(Math.abs(ball.vy) * 1.04, 9.5);
+      }
+    }
+
+    if (ball.y > H + 20) {
+      scoreGuest++;
+      updateScoreUI();
+      resetBall(-1);
+    } else if (ball.y < -20) {
+      scoreHost++;
+      updateScoreUI();
+      resetBall(1);
+    }
+
+    if (dc && dc.readyState === 'open') {
+      dc.send(JSON.stringify({
+        type: 'state',
+        hx: Math.round(hostPaddleX),
+        bx: Math.round(ball.x),
+        by: Math.round(ball.y),
+        sh: scoreHost,
+        sg: scoreGuest
+      }));
+    }
+  } else {
+    if (dc && dc.readyState === 'open') {
+      dc.send(JSON.stringify({ type: 'paddle', x: Math.round(myPaddleX) }));
+    }
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.strokeStyle = '#1e293b';
+  ctx.setLineDash([8, 8]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, H / 2);
+  ctx.lineTo(W, H / 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const topX = isHost ? (W - guestPaddleX - PADDLE_W) : hostPaddleX;
+  ctx.fillStyle = '#f43f5e';
+  ctx.beginPath();
+  ctx.roundRect(topX, 14, PADDLE_W, PADDLE_H, 7);
+  ctx.fill();
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.roundRect(myPaddleX, H - 28, PADDLE_W, PADDLE_H, 7);
+  ctx.fill();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+  ctx.fill();
+}
+</script>
+</body>
+</html>
